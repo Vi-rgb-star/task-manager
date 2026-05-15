@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Secure Task Manager</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 0; background: #f0f2f5; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+        .container { background: white; padding: 30px; border-radius: 12px; width: 100%; max-width: 400px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); }
+        h2 { text-align: center; color: #1c1e21; margin-bottom: 20px; }
+        input { width: 100%; padding: 12px; margin: 10px 0; border: 1px solid #dddfe2; border-radius: 6px; box-sizing: border-box; font-size: 14px; }
+        button { width: 100%; padding: 12px; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 16px; transition: 0.3s; margin-top: 10px; }
+        .btn-login { background: #1877f2; color: white; }
+        .btn-login:hover { background: #166fe5; }
+        .btn-register { background: #42b72a; color: white; }
+        .btn-register:hover { background: #36a420; }
+        .btn-add { background: #007bff; color: white; }
+        .hidden { display: none; }
+        ul { list-style: none; padding: 0; margin-top: 20px; }
+        li { background: #f8f9fa; margin-bottom: 8px; padding: 12px; border-radius: 6px; border-left: 4px solid #1877f2; }
+        .logout-link { display: block; text-align: center; margin-top: 15px; color: #777; font-size: 12px; text-decoration: none; cursor: pointer; }
+    </style>
+</head>
+<body>
+
+<div class="container" id="auth-box">
+    <h2>Task Manager Login</h2>
+    <input type="email" id="email" placeholder="Email Address">
+    <input type="password" id="password" placeholder="Password">
+    <button class="btn-login" onclick="login()">Login</button>
+    <hr style="margin: 20px 0; border: 0.5px solid #eee;">
+    <button class="btn-register" onclick="register()">Create New Account</button>
+</div>
+
+<div class="container hidden" id="task-box">
+    <h2>Your Tasks</h2>
+    <input type="text" id="taskName" placeholder="Task Name">
+    <input type="text" id="taskDesc" placeholder="Description">
+    <button class="btn-add" onclick="createTask()">Add Task</button>
+    <ul id="taskList"></ul>
+    <a class="logout-link" onclick="logout()">Logout & Clear Token</a>
+</div>
+
+<script>
+    const API_URL = "http://localhost:8081/api";
+
+    // 1. REGISTER: Sends data to backend to hash and save
+    async function register() {
+        const email = document.getElementById('email').value;
+        const password = document.getElementById('password').value;
+        
+        const res = await fetch(`${API_URL}/auth/register`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, password })
+        });
+
+        if(res.ok) {
+            alert("Registration successful! You can now Login.");
+        } else {
+            alert("Registration failed. Email might already exist.");
+        }
+    }
+
+    // 2. LOGIN: Receives the JWT Token and saves it to LocalStorage
+    async function login() {
+        const email = document.getElementById('email').value;
+        const password = document.getElementById('password').value;
+        
+        const res = await fetch(`${API_URL}/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, password })
+        });
+
+        const responseText = await res.text();
+
+        // Check if response is a valid JWT (usually a long string)
+        if (res.ok && responseText.length > 50) {
+            localStorage.setItem("jwtToken", responseText); 
+            showDashboard();
+        } else {
+            alert("Login Failed: " + responseText);
+        }
+    }
+
+    function showDashboard() {
+        document.getElementById('auth-box').classList.add('hidden');
+        document.getElementById('task-box').classList.remove('hidden');
+        loadTasks();
+    }
+
+    // 3. CREATE TASK: Sends the JWT Token in the header for authorization
+    async function createTask() {
+        const name = document.getElementById('taskName').value;
+        const description = document.getElementById('taskDesc').value;
+        const token = localStorage.getItem("jwtToken");
+
+        await fetch(`${API_URL}/tasks`, {
+            method: 'POST',
+            headers: { 
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer ' + token // Pass the token here
+            },
+            body: JSON.stringify({ name, description })
+        });
+
+        document.getElementById('taskName').value = '';
+        document.getElementById('taskDesc').value = '';
+        loadTasks();
+    }
+
+    // 4. LOAD TASKS: Fetches data using the stored JWT Token
+    async function loadTasks() {
+        const token = localStorage.getItem("jwtToken");
+        
+        const res = await fetch(`${API_URL}/tasks`, {
+            headers: { 'Authorization': 'Bearer ' + token }
+        });
+
+        if(res.status === 403 || res.status === 401) {
+            alert("Session expired. Please login again.");
+            logout();
+            return;
+        }
+
+        const tasks = await res.json();
+        const list = document.getElementById('taskList');
+        list.innerHTML = tasks.map(t => `
+            <li>
+                <strong>${t.name}</strong><br>
+                <span style="color: #666; font-size: 13px;">${t.description}</span>
+            </li>
+        `).join('');
+    }
+
+    function logout() {
+        localStorage.removeItem("jwtToken");
+        location.reload();
+    }
+
+    // Auto-login if token exists
+    window.onload = () => {
+        if(localStorage.getItem("jwtToken")) {
+            showDashboard();
+        }
+    }
+</script>
+</body>
+</html>
